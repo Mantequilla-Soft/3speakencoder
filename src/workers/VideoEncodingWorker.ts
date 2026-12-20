@@ -13,6 +13,7 @@
 import { parentPort, workerData } from 'worker_threads';
 import ffmpeg from 'fluent-ffmpeg';
 import '../common/ffmpegCompat.js'; // fixes lavfi detection on FFmpeg 8+
+import { shortTrimOptions, taskTrimSeconds } from '../common/shortLimits.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 
@@ -28,6 +29,9 @@ interface EncodingTask {
   strategy?: any;
   segmentDuration?: number;
   isShortVideo?: boolean;
+  // 📱 Seconds a Short is trimmed to (120, or 180 for 3Speak Pro). A Short
+  // without it (task from older main-thread code) is trimmed to 120.
+  shortMaxSeconds?: number;
   hasAudio?: boolean;
   silenceFile?: string;
   // 🔐 Gated content: path to the FFmpeg key info file. When present this
@@ -81,7 +85,8 @@ let currentCommand: any = null;
  * Main encoding function - runs in worker thread
  */
 async function encodeProfile(task: EncodingTask): Promise<void> {
-  const { taskId, sourceFile, profile, profileDir, outputPath, codec, timeoutMs, profileSettings, strategy, segmentDuration, isShortVideo, hasAudio, silenceFile, keyInfoPath } = task;
+  const { taskId, sourceFile, profile, profileDir, outputPath, codec, timeoutMs, profileSettings, strategy, segmentDuration, hasAudio, silenceFile, keyInfoPath } = task;
+  const trimSeconds = taskTrimSeconds(task); // null = full length
 
   return new Promise((resolve, reject) => {
     // 🚀 Configure encoding based on codec type
@@ -105,9 +110,11 @@ async function encodeProfile(task: EncodingTask): Promise<void> {
       strategy.inputOptions.forEach((opt: string) => command = command.inputOptions(opt));
     }
 
-    // 📱 SHORT VIDEO MODE: Limit to 120 seconds
-    if (isShortVideo) {
-      command = command.addOption('-t', '120');
+    // 📱 SHORT VIDEO MODE: Limit to the Short length (120 s, 180 s for 3Speak Pro)
+    const trimOptions = shortTrimOptions(trimSeconds);
+    if (trimOptions.length > 0) {
+      console.log(`[Worker ${taskId}] 📱 Trimming Short to ${trimSeconds} seconds`);
+      command = command.outputOptions(trimOptions);
     }
 
     // 🔧 Analyze strategy filters
