@@ -13,7 +13,7 @@
 import { parentPort, workerData } from 'worker_threads';
 import ffmpeg from 'fluent-ffmpeg';
 import '../common/ffmpegCompat.js'; // fixes lavfi detection on FFmpeg 8+
-import { shortTrimOptions, taskTrimSeconds } from '../common/shortLimits.js';
+import { shortTrimOptions, taskTrimSeconds, trimmedProgressPercent } from '../common/shortLimits.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 
@@ -270,12 +270,14 @@ async function encodeProfile(task: EncodingTask): Promise<void> {
         console.log(`[Worker ${taskId}] FFmpeg started: ${commandLine.substring(0, 100)}...`);
       })
       .on('progress', (progress) => {
-        if (progress.percent) {
+        // 📱 A trimmed Short ends before the source does, so measure against the trim too
+        const percent = trimmedProgressPercent(progress.percent, progress.timemark, trimSeconds);
+        if (percent) {
           // Send progress update to main thread
           const message: any = {
             type: 'progress',
             taskId,
-            percent: progress.percent
+            percent
           };
           
           // Add optional properties only if defined

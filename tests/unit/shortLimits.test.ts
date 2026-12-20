@@ -6,6 +6,8 @@ import {
   shortMaxSeconds,
   shortTrimOptions,
   taskTrimSeconds,
+  timemarkToSeconds,
+  trimmedProgressPercent,
 } from '../../src/common/shortLimits.js';
 
 describe('Short length limits', () => {
@@ -114,5 +116,50 @@ describe('taskTrimSeconds (worker thread)', () => {
   it('does not trim a video that is not a Short', () => {
     expect(taskTrimSeconds({ isShortVideo: false })).toBeNull();
     expect(taskTrimSeconds({})).toBeNull();
+  });
+});
+
+describe('timemarkToSeconds', () => {
+  it('reads FFmpeg timemarks', () => {
+    expect(timemarkToSeconds('00:00:00.00')).toBe(0);
+    expect(timemarkToSeconds('00:02:30.50')).toBe(150.5);
+    expect(timemarkToSeconds('01:00:00')).toBe(3600);
+  });
+
+  it('returns null for anything else', () => {
+    expect(timemarkToSeconds(undefined)).toBeNull();
+    expect(timemarkToSeconds('')).toBeNull();
+    expect(timemarkToSeconds('N/A')).toBeNull();
+    expect(timemarkToSeconds('-577014:32:22.77')).toBeNull();
+  });
+});
+
+describe('trimmedProgressPercent', () => {
+  it('passes progress through when nothing is trimmed', () => {
+    expect(trimmedProgressPercent(42, '00:01:00.00', null)).toBe(42);
+    expect(trimmedProgressPercent(undefined, '00:01:00.00', null)).toBeUndefined();
+  });
+
+  it('measures a Pro Short from a longer source against 180 seconds', () => {
+    // 10-minute source: fluent-ffmpeg says 15% at 1:30, which is half of a 3-minute Short
+    expect(trimmedProgressPercent(15, '00:01:30.00', 180)).toBe(50);
+    expect(trimmedProgressPercent(30, '00:03:00.00', 180)).toBe(100);
+  });
+
+  it('keeps the source-based number when the source is shorter than the limit', () => {
+    // 100-second source: 50% at 0:50 is right, 50/180 would understate it
+    expect(trimmedProgressPercent(50, '00:00:50.00', 180)).toBe(50);
+  });
+
+  it('never goes past 100', () => {
+    expect(trimmedProgressPercent(31, '00:03:05.00', 180)).toBe(100);
+  });
+
+  it('works when fluent-ffmpeg gives no percent at all', () => {
+    expect(trimmedProgressPercent(undefined, '00:01:00.00', 120)).toBe(50);
+  });
+
+  it('falls back to the given percent when the timemark cannot be read', () => {
+    expect(trimmedProgressPercent(12, 'N/A', 180)).toBe(12);
   });
 });

@@ -52,3 +52,28 @@ export function taskTrimSeconds(task: { isShortVideo?: boolean | undefined; shor
   if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) return seconds;
   return task.isShortVideo === true ? SHORT_MAX_SECONDS : null;
 }
+
+/** FFmpeg timemark ("HH:MM:SS.xx") in seconds, or null when it cannot be read. */
+export function timemarkToSeconds(timemark: string | undefined): number | null {
+  const match = /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(timemark ?? '');
+  if (!match) return null;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+}
+
+/**
+ * Encode progress for a video that is being trimmed. fluent-ffmpeg measures
+ * progress against the whole source, so a Short cut from a longer video stops
+ * at for example 60% and then jumps to 100%. With a trim, progress is also
+ * measured against the trim length and the larger of the two wins: the trim is
+ * the real end when the source is longer, the source end when it is shorter.
+ */
+export function trimmedProgressPercent(
+  percent: number | undefined,
+  timemark: string | undefined,
+  trimSeconds: number | null
+): number | undefined {
+  if (trimSeconds === null || !(trimSeconds > 0)) return percent;
+  const elapsed = timemarkToSeconds(timemark);
+  if (elapsed === null) return percent;
+  return Math.min(100, Math.max(percent ?? 0, (elapsed / trimSeconds) * 100));
+}
