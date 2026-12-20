@@ -27,8 +27,8 @@ export interface VideoJob {
   error?: string; // For error tracking
   
   // 🎬 Direct API short video support
-  short?: boolean;              // Enable short video mode (480p only, 120s max)
-  premium?: boolean;            // Premium account: enables all quality tiers (1080p/720p/480p)
+  short?: boolean;              // Enable short video mode (480p only, 2 minutes max, 3 minutes for 3Speak Pro)
+  premium?: boolean;            // 3Speak Pro account: all quality tiers (1080p/720p/480p) and 3-minute Shorts
 
   // 🔐 Gated (paid) content support
   // When true, every rendition is AES-128 encrypted with a key from 3speak-gate

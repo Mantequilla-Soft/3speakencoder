@@ -16,6 +16,7 @@ import { WorkerManager } from '../workers/WorkerManager.js';
 import { cleanErrorForLogging } from '../common/errorUtils.js';
 import { GateClient, GateKeyMaterial, verifyEncryptedOutput } from './GateClient.js';
 import { multiaddrToUrl } from '../common/IpfsUtils.js';
+import { shortMaxSeconds, shortTrimOptions } from '../common/shortLimits.js';
 
 export class VideoProcessor {
   private config: EncoderConfig;
@@ -797,19 +798,21 @@ export class VideoProcessor {
     const workDir = join(this.tempDir, jobId);
     const outputsDir = join(workDir, 'outputs'); // Separate directory for encoded outputs only
     
-    // 📱 SHORT VIDEO MODE: 480p only, 120s max duration
+    // 📱 SHORT VIDEO MODE: 480p only, trimmed to 120 s (180 s for 3Speak Pro)
     logger.info(`🔍 DEBUG: job.short = ${job.short}, type = ${typeof job.short}`);
     const isShortVideo = job.short === true;
+    const isPremium = job.premium === true;
+    // Seconds a Short is trimmed to; null for a full-length video.
+    const shortMax = shortMaxSeconds(job);
     logger.info(`🔍 DEBUG: isShortVideo = ${isShortVideo}`);
     if (isShortVideo) {
-      logger.info(`📱 SHORT VIDEO MODE: Will process 480p only, 120-second max duration`);
+      logger.info(`📱 SHORT VIDEO MODE: Will process 480p only, ${shortMax}-second max duration${isPremium ? ' (3Speak Pro)' : ''}`);
     } else {
       logger.info(`🎬 STANDARD MODE: Will process all qualities, full video length`);
     }
 
     // 💎 Premium direct jobs: all qualities. Free direct jobs / short videos: 480p only.
     // 🎬 Gateway jobs: always all qualities (premium flag not applicable)
-    const isPremium = job.premium === true;
     const isDirectJob = job.type !== 'gateway';
     const maxAllowedHeight = (isShortVideo || (isDirectJob && !isPremium)) ? 480 : Infinity;
 
@@ -866,7 +869,7 @@ export class VideoProcessor {
         // Passthrough mode: Single HLS output with copy codecs
         logger.info(`🔄 Processing with passthrough mode (no re-encoding)`);
         if (isShortVideo) {
-          logger.info(`📱 Passthrough mode + SHORT VIDEO: Will trim to 120 seconds`);
+          logger.info(`📱 Passthrough mode + SHORT VIDEO: Will trim to ${shortMax} seconds`);
         }
         
         // 🎯 BUG FIX: Report progress immediately for passthrough mode
@@ -898,7 +901,7 @@ export class VideoProcessor {
               });
             }
           },
-          isShortVideo, // 📱 Pass short flag to passthrough mode
+          shortMax, // 📱 Short: trim length in seconds (null = full length)
           encodingStrategy?.hasAudio, // 🔇 Pass audio presence flag
           keyMaterial?.keyInfoPath, // 🔐 Encrypt segments when gated
           probeResult // Source resolution/bitrate for accurate manifest metadata
@@ -962,7 +965,7 @@ export class VideoProcessor {
             }
           },
           encodingStrategy, // Pass the encoding strategy
-          isShortVideo, // 📱 Pass short video flag
+          shortMax, // 📱 Short: trim length in seconds (null = full length)
           keyMaterial?.keyInfoPath // 🔐 Encrypt segments when gated
         );
 
@@ -1539,7 +1542,7 @@ export class VideoProcessor {
     sourceFile: string,
     outputsDir: string,
     progressCallback: (progress: { percent?: number; fps?: number; speed?: number; bitrate?: number }) => void,
-    isShortVideo?: boolean, // 📱 Short video flag
+    trimSeconds?: number | null, // 📱 Short: trim to this many seconds (null = full length)
     hasAudio?: boolean, // 🔇 Whether source has audio
     keyInfoPath?: string, // 🔐 Gated content: AES-128 key info file
     probe?: FileProbeResult | null // Source resolution/bitrate, so the manifest advertises the actual copied stream
@@ -1580,10 +1583,11 @@ export class VideoProcessor {
         .addOption('-avoid_negative_ts', 'make_zero')
         .addOption('-copyts');
 
-      // 📱 SHORT VIDEO MODE: Trim to 120 seconds in passthrough mode
-      if (isShortVideo) {
-        logger.info(`📱 Applying 120-second trim in passthrough mode`);
-        command = command.addOption('-t', '120'); // Trim to first 120 seconds
+      // 📱 SHORT VIDEO MODE: Trim to the Short limit (120 s, 180 s for 3Speak Pro)
+      const trimOptions = shortTrimOptions(trimSeconds);
+      if (trimOptions.length > 0) {
+        logger.info(`📱 Applying ${trimSeconds}-second trim in passthrough mode`);
+        command = command.outputOptions(trimOptions); // Keep only the first N seconds
       }
 
       command = command
@@ -1763,7 +1767,7 @@ ${quality}/index.m3u8
     workDir: string,
     progressCallback?: (progress: number) => void,
     strategy?: EncodingStrategy | null,
-    isShortVideo?: boolean, // 📱 Short video flag
+    trimSeconds?: number | null, // 📱 Short: trim to this many seconds (null = full length)
     keyInfoPath?: string // 🔐 Gated content: AES-128 key info file
   ): Promise<EncodedOutput> {
     const profileDir = join(workDir, profile.name);
@@ -1821,7 +1825,7 @@ ${quality}/index.m3u8
           progressCallback,
           strategy, // Pass the encoding strategy
           segmentDuration, // Pass adaptive segment duration
-          isShortVideo, // 📱 Pass short video flag
+          trimSeconds, // 📱 Short: trim length in seconds
           keyInfoPath // 🔐 Pass AES-128 key info file for gated content
         );
         
@@ -1865,7 +1869,7 @@ ${quality}/index.m3u8
     progressCallback?: (progress: number) => void,
     strategy?: EncodingStrategy | null,
     segmentDuration?: number,
-    isShortVideo?: boolean, // 📱 Short video flag
+    trimSeconds?: number | null, // 📱 Short: trim to this many seconds (null = full length)
     keyInfoPath?: string // 🔐 Gated content: AES-128 key info file
   ): Promise<EncodedOutput> {
     // 🔧 NEW: Use worker threads instead of blocking main thread
@@ -1889,7 +1893,14 @@ ${quality}/index.m3u8
     // Add optional properties only if defined
     if (strategy !== undefined) task.strategy = strategy;
     if (segmentDuration !== undefined) task.segmentDuration = segmentDuration;
-    if (isShortVideo !== undefined) task.isShortVideo = isShortVideo;
+    // 📱 Shorts: the worker trims to shortMaxSeconds. isShortVideo is still sent
+    // so a worker built from older code keeps trimming (at its own 120 s).
+    if (trimSeconds != null) {
+      task.isShortVideo = true;
+      task.shortMaxSeconds = trimSeconds;
+    } else {
+      task.isShortVideo = false;
+    }
     if (strategy?.hasAudio !== undefined) task.hasAudio = strategy.hasAudio;
     if (task.hasAudio === false) task.silenceFile = this.silenceFile;
     if (keyInfoPath !== undefined) task.keyInfoPath = keyInfoPath; // 🔐 gated
@@ -1939,7 +1950,7 @@ ${quality}/index.m3u8
     progressCallback?: (progress: number) => void,
     strategy?: EncodingStrategy | null,
     segmentDuration?: number,
-    isShortVideo?: boolean
+    trimSeconds?: number | null
   ): Promise<EncodedOutput> {
     return new Promise((resolve, reject) => {
       // Get profile-specific settings matching Eddie's script
@@ -1954,10 +1965,11 @@ ${quality}/index.m3u8
         strategy.inputOptions.forEach(opt => command = command.inputOptions(opt));
       }
 
-      // 📱 SHORT VIDEO MODE: Limit to 120 seconds (must be output option, not input)
-      if (isShortVideo) {
-        logger.info(`📱 Applying 120-second trim for short video`);
-        command = command.outputOptions('-t', '120'); // Trim to first 120 seconds
+      // 📱 SHORT VIDEO MODE: Trim to the Short limit (must be output option, not input)
+      const trimOptions = shortTrimOptions(trimSeconds);
+      if (trimOptions.length > 0) {
+        logger.info(`📱 Applying ${trimSeconds}-second trim for short video`);
+        command = command.outputOptions(trimOptions); // Keep only the first N seconds
       }
 
       // 🔧 ENHANCED: Analyze strategy filters to determine if hardware pipeline is possible

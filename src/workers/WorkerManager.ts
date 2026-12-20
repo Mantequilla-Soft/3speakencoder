@@ -32,6 +32,7 @@ interface EncodingTask {
   strategy?: any;
   segmentDuration?: number;
   isShortVideo?: boolean;
+  shortMaxSeconds?: number; // 📱 Short trim length: 120, or 180 for 3Speak Pro
   hasAudio?: boolean;
   silenceFile?: string;
   // 🔐 Gated content: path to the FFmpeg key info file, staged by GateClient.

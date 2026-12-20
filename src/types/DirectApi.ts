@@ -8,8 +8,8 @@ export interface DirectJobRequest {
   input_cid: string;          // IPFS hash of raw uploaded file
   
   // 🎬 ENCODING SETTINGS
-  short: boolean;             // true = 480p only + 120s trim, false = full encoding
-  premium?: boolean;          // true = all qualities (1080p/720p/480p), false/omitted = 480p only
+  short: boolean;             // true = 480p only, trimmed to 2 minutes (3 minutes for 3Speak Pro); false = full encoding
+  premium?: boolean;          // 3Speak Pro: all qualities (1080p/720p/480p) and 3-minute Shorts; false/omitted = 480p only, 2-minute Shorts
 
   // 🔐 GATED (paid) CONTENT
   gated?: boolean;            // true = encrypt every rendition with a key from 3speak-gate
