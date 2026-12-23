@@ -157,17 +157,16 @@ async function encodeProfile(task: EncodingTask): Promise<void> {
         .addOption('-qp', '19')
         .addOption('-bf', '2');
     } else if (codec.name === 'h264_nvenc') {
-      // NVIDIA NVENC
-      command = command
-        .addInputOptions('-hwaccel', 'cuda')
-        .addInputOptions('-hwaccel_output_format', 'cuda')
-        .videoCodec(codec.name);
+      // NVIDIA NVENC: software decode + GPU upload + hardware encode, like VAAPI.
+      // No -hwaccel cuda: FFmpeg can't auto-rotate CUDA frames, so phone videos
+      // would come out sideways.
+      command = command.videoCodec(codec.name);
 
+      const gpuFilters = `format=nv12,hwupload_cuda,scale_cuda=w='ceil(oh*dar/2)*2':h=${profile.height}`;
       if (useHybridPipeline && softwareFilters.length > 0) {
-        const filterChain = `${softwareFilters.join(',')},hwupload_cuda,scale_cuda=w='ceil(oh*dar/2)*2':h=${profile.height}`;
-        command = command.addOption('-vf', filterChain);
+        command = command.addOption('-vf', `${softwareFilters.join(',')},${gpuFilters}`);
       } else {
-        command = command.addOption('-vf', `scale_cuda=w='ceil(oh*dar/2)*2':h=${profile.height}`);
+        command = command.addOption('-vf', gpuFilters);
       }
 
       command = command
