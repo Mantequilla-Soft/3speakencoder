@@ -383,16 +383,13 @@ export class HardwareDetector {
           .addOption('-frames:v', '1')
           .addOption('-f', 'mp4');
       } else if (codecName === 'h264_nvenc') {
-        // 🔧 FIXED: Now matches production with hwaccel options + hardware filter
+        // Matches the production pipeline: software decode → hwupload_cuda → NVENC encode.
+        // 256x256 because NVENC rejects 64x64 as smaller than its minimum size.
         command = ffmpeg()
-          .input('color=c=black:s=64x64:r=1:d=1')
+          .input('color=c=black:s=256x256:r=1:d=1')
           .inputFormat('lavfi')
-          .inputOptions([
-            '-hwaccel', 'cuda',  // 🔧 Added: matches production
-            '-hwaccel_output_format', 'cuda'  // 🔧 Added: matches production
-          ])
           .videoCodec(codecName)
-          .addOption('-vf', 'scale_cuda=-2:64')  // 🔧 Test hardware filter!
+          .addOption('-vf', 'format=nv12,hwupload_cuda,scale_cuda=-2:256')  // 🔧 Test hardware filter!
           .addOption('-preset', 'medium')
           .addOption('-cq', '19')
           .addOption('-frames:v', '1')
