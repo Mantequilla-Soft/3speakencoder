@@ -709,7 +709,7 @@ export class VideoProcessor {
         // Force video transcoding to H.264
         strategy.extraOptions.push('-c:v', 'libx264'); // Will be overridden by hardware if available
         strategy.extraOptions.push('-profile:v', 'high');
-        strategy.extraOptions.push('-level', '4.0');
+        strategy.extraOptions.push('-level', '40'); // level_idc form, see getProfileSettings
         strategy.extraOptions.push('-pix_fmt', 'yuv420p');
         codecIssues.push(`video: ${probe.videoCodec} → H.264`);
       }
@@ -2204,11 +2204,17 @@ ${quality}/index.m3u8
   }
 
   private getProfileSettings(profileName: string) {
-    // Eddie's exact settings for each profile
+    // Eddie's exact settings for each profile.
+    // Levels are written as level_idc numbers ('41' = level 4.1), the one form every
+    // encoder reads the same way. h264_vaapi only knows the names '4', '4.1', '3.1'...,
+    // so '4.0' was read as the number 4 and the stream got level_idc 4, which does not
+    // exist. Chrome's hardware decoder rejects that SPS and the video stops with
+    // MEDIA_ERR_DECODE when the player switches to that quality. h264_qsv has no level
+    // names at all ('4.1' would become 4). libx264 and h264_nvenc take '41' as 4.1 too.
     const settings = {
       '1080p': {
         profile: 'high',
-        level: '4.1',
+        level: '41',
         bitrate: '5000k',
         maxrate: '5350k',
         bufsize: '7500k',
@@ -2216,7 +2222,7 @@ ${quality}/index.m3u8
       },
       '720p': {
         profile: 'high', 
-        level: '4.0',
+        level: '40',
         bitrate: '2800k',
         maxrate: '2996k',
         bufsize: '4200k',
@@ -2224,7 +2230,7 @@ ${quality}/index.m3u8
       },
       '480p': {
         profile: 'main',
-        level: '3.1', 
+        level: '31',
         bitrate: '1400k',
         maxrate: '1498k',
         bufsize: '2100k',
